@@ -18,7 +18,7 @@
 3. **Fail fast, fail loud.** Lint before test. Coverage threshold blocks merge. Zero warnings — all linters in errors-as-warnings mode. Every `make test` MUST stop at the first failure (see [TEST-RULES]).
 4. **No git in Claude sessions.** CI and GitHub Actions do the git work.
 5. **Multi-language repos are the norm.** Each language adds its targets/jobs orthogonally without breaking the uniform interface.
-5a. **Prefer the generic/open standard over agent-specific variants.** When a vendor-neutral file or location and a Claude-specific one both work, the generic one is canonical: `AGENTS.md` over `CLAUDE.md`, the open Agent Skills directory `.agents/skills/` over `.claude/skills/`. Generic artifacts serve every agent at once. This is a tie-breaker, **not** a licence to break Claude — Claude-specific files still exist as pointers/mirrors so Claude keeps working (see [AGENT-PLACEMENT], [SKILL-PLACEMENT]). Follow the open Agent Skills standard ([agentskills.io](https://agentskills.io/home)).
+5a. **Prefer the generic/open standard over agent-specific variants.** When a vendor-neutral file or location and a Claude-specific one both work, the generic one is canonical: `AGENTS.md` over `CLAUDE.md`, the open Agent Skills directory `.agents/skills/` over `.claude/skills/`. Generic artifacts serve every agent at once. This is a tie-breaker, **not** a licence to break Claude — Claude-specific files still exist as pointers/symlinks so Claude keeps working, never as duplicated copies (see [AGENT-PLACEMENT], [SKILL-PLACEMENT]). Follow the open Agent Skills standard ([agentskills.io](https://agentskills.io/home)).
 6. **Spec IDs are hierarchical descriptive slugs, NEVER numbered.** Format: `[GROUP-TOPIC]` or `[GROUP-TOPIC-DETAIL]`. Uppercase, hyphen-separated, no sequential numbers.
 
    The first word is the **group**; sections sharing a group MUST appear together in the TOC. Depth varies (`[AUTH-LOGIN]`, `[AUTH-TOKEN-VERIFY]`, `[AUTH-OAUTH-REFRESH-FLOW]`) and MUST mirror heading structure.
@@ -205,10 +205,19 @@ Shipwright ([CI-SHIPWRIGHT]) owns the bundling/manifest/version-stamping mechani
 All `ci.yml` files MUST use these exact job names:
 
 ```
-lint      — runs all linters/analyzers (no formatting)
-test      — runs all tests + coverage collection
-build     — compiles artifacts (depends on test)
+lint      — format check + all linters/analyzers           (phase 1)
+build     — compiles artifacts, cached for phase 2          (phase 1, parallel with lint)
+test      — all tests + coverage collection, on that build  (phase 2, needs lint + build; matrix allowed)
+coverage  — coverage threshold enforcement                  (phase 3, needs test)
 ```
+
+### [CI-PHASES] Three phases, never mixed
+
+1. **Checks:** formatting, static analysis, lint and build. The build is cached as an artifact.
+2. **Tests with coverage:** in parallel, on the cached build. ❌ rebuilding.
+3. **Coverage checks:** thresholds from `coverage-thresholds.json`.
+
+`make test` chains `_test` (phase 2) and `_coverage_check` (phase 3) locally. CI calls each separately. A flaky test is a bug: fix the nondeterminism. ❌ reruns.
 
 Optional jobs (exact names):
 ```
@@ -619,8 +628,8 @@ When writing web content, optimise for SEO and AI search:
 | OpenAI Codex | `.codex/`, `.agents/` | Skills and instructions |
 | Cline / Roo | `.cline/`, `.clinerules/` | Rules and skills |
 | OpenCode | `.opencode/` | Skills and instructions |
-| Cursor | `.cursorrules` | Agent rules |
-| Windsurf | `.windsurfrules` | Agent rules |
+| Cursor | `.cursor/` (and legacy `.cursorrules`) | Agent rules |
+| Windsurf | `.windsurf/`, `.devin/` (and legacy `.windsurfrules`) | Agent rules |
 | GitHub Copilot | `.github/copilot-instructions.md` | Agent instructions |
 | Agent instruction files | `AGENTS.md`, `CLAUDE.md` | Agent rules — the whole point of this system |
 
@@ -741,12 +750,14 @@ Before placing or modifying any file, identify the canonical file:
 | Priority | Condition | Canonical file |
 |----------|-----------|----------------|
 | 1 | `AGENTS.md` exists with substantial content (>10 lines, not a pointer) | `AGENTS.md` |
-| 2 | `CLAUDE.md` exists with substantial content (>10 lines, not a pointer) | `CLAUDE.md` |
+| 2 | `CLAUDE.md` exists with substantial content (>10 lines, not a pointer) | `CLAUDE.md` — but ASK first, see below |
 | 3 | Neither exists (uninitiated repo) | Create `AGENTS.md` per [AGENT-PLACEMENT] |
 
-For an uninitiated repo (priority 3), default to the generic `AGENTS.md` even when Claude Code is the agent ([DESIGN] 5a). `CLAUDE.md` becomes a pointer that imports it (`@AGENTS.md`), so Claude still works.
+For an uninitiated repo (priority 3), default to the generic `AGENTS.md` even when Claude Code is the agent ([DESIGN] 5a). `.claude/CLAUDE.md` becomes a pointer that imports it (`@../AGENTS.md`), so Claude still works.
 
-If a canonical file exists, **merge into it — never replace**. Preserve existing structure and repo-specific context; cut redundant prose while adding what's missing. The file should get leaner, not longer. All other agent files become pointers.
+**Priority 2 — ask the user.** When a pre-existing canonical `CLAUDE.md` is found, ask the user whether they'd like to switch to `AGENTS.md` as canonical (recommended: one generic file serves every agent). If yes: move the content into `AGENTS.md` and reduce `CLAUDE.md` to the `.claude/CLAUDE.md` pointer. If no: keep `CLAUDE.md` canonical and merge into it, don't fight it.
+
+If a canonical file exists (and, for `CLAUDE.md`, the user declined the switch), **merge into it — never replace**. Preserve existing structure and repo-specific context; cut redundant prose while adding what's missing. The file should get leaner, not longer. All other agent files become pointers.
 
 ### [AGENT-PLACEMENT] File Placement Rules
 
@@ -754,18 +765,18 @@ When creating from scratch, **default to the generic `AGENTS.md` as canonical fo
 
 | Primary Agent | Canonical file |
 |---|---|
-| Claude Code | `AGENTS.md` (canonical) + `CLAUDE.md` pointer importing it (`@AGENTS.md`, plus any Claude-specific addendum) |
+| Claude Code | `AGENTS.md` (canonical) + `.claude/CLAUDE.md` pointer importing it (`@../AGENTS.md`, plus any Claude-specific addendum) |
 | Cursor / Cline / Roo / Windsurf / GitHub Copilot / Unknown | `AGENTS.md` |
 
-Keep a `CLAUDE.md` only as a non-canonical artifact if a pre-existing canonical `CLAUDE.md` was detected per [AGENT-CANONICAL] (priority 2) — in that case merge into it, don't fight it.
+Keep a root `CLAUDE.md` only as the canonical file when [AGENT-CANONICAL] priority 2 applies and the user declined switching to `AGENTS.md`.
 
 All non-canonical agent files become pointers to the canonical one.
 
-- When `AGENTS.md` is canonical (the default): `CLAUDE.md` uses `@AGENTS.md` import (plus any Claude-specific addendum); other files point to `AGENTS.md`. `.claude/skills/` is still placed if Claude is used at all — it doesn't interfere with other agents.
+- When `AGENTS.md` is canonical (the default): `.claude/CLAUDE.md` uses `@../AGENTS.md` import (plus any Claude-specific addendum); other files point to `AGENTS.md`. `.claude/skills/` is still placed if Claude is used at all — it doesn't interfere with other agents.
 - When a pre-existing `CLAUDE.md` is canonical: `AGENTS.md` and all other files point to it.
 
 **Pointer syntax is agent-specific** (use the docs in [AGENT-DOCS]):
-- **Claude Code**: `@AGENTS.md` import in `CLAUDE.md`
+- **Claude Code**: `@../AGENTS.md` import in `.claude/CLAUDE.md` (Claude resolves relative imports from the importing file's directory, so the pointer under `.claude/` needs the `../` prefix)
 - **Copilot / Cline / Roo / Cursor / Windsurf**: plain text "read {{CANONICAL_FILE}}" in the respective rules file
 - **OpenCode**: `opencode.json` `"instructions"` array references the canonical file
 
@@ -775,10 +786,10 @@ Every repo gets pointer files for agents that are NOT primary. Each redirects to
 
 | Agent / Tool | File | Template |
 |--------------|------|----------|
-| Claude Code | `CLAUDE.md` (pointer when not primary) | [`templates/CLAUDE.md`](templates/CLAUDE.md) |
+| Claude Code | `.claude/CLAUDE.md` (pointer when not primary) | [`templates/.claude/CLAUDE.md`](templates/.claude/CLAUDE.md) |
 | Cline / Roo | `.clinerules/00-read-instructions.md` | [`templates/.clinerules/00-read-instructions.md`](templates/.clinerules/00-read-instructions.md) |
-| Cursor | `.cursorrules` | [`templates/.cursorrules`](templates/.cursorrules) |
-| Windsurf | `.windsurfrules` | [`templates/.windsurfrules`](templates/.windsurfrules) |
+| Cursor | `.cursor/rules/00-read-instructions.mdc` | [`templates/.cursor/rules/00-read-instructions.mdc`](templates/.cursor/rules/00-read-instructions.mdc) |
+| Windsurf | `.windsurf/rules/00-read-instructions.md` | [`templates/.windsurf/rules/00-read-instructions.md`](templates/.windsurf/rules/00-read-instructions.md) |
 | GitHub Copilot | `.github/copilot-instructions.md` | [`templates/.github/copilot-instructions.md`](templates/.github/copilot-instructions.md) |
 | OpenCode | `opencode.json` | [`templates/opencode.json`](templates/opencode.json) |
 
@@ -786,6 +797,7 @@ Every repo gets pointer files for agents that are NOT primary. Each redirects to
 - NEVER add project rules to pointer files. All rules live in the canonical file.
 - Pointer files MUST be minimal — single redirect, no preamble, no copied rules. Strip any existing pointer to the bare minimum.
 - New agent tool? Add a pointer file — never a second set of rules.
+- **Dot-folder locations are canonical where the product's official docs support them — migrate legacy root files.** Verified against official docs: Claude Code reads `./CLAUDE.md` or `./.claude/CLAUDE.md`; Cursor reads only `.cursor/rules/*.mdc` (a plain `.md` there is ignored — frontmatter required; root `.cursorrules` is no longer documented); Windsurf reads `.windsurf/rules/*.md` with `trigger:` frontmatter (current docs prefer `.devin/rules/`; root `.windsurfrules` is "legacy single-file"). In target repos, place pointers at these dot-folder locations, delete legacy root `.cursorrules`/`.windsurfrules`, and move a root *pointer* `CLAUDE.md` to `.claude/CLAUDE.md` (import becomes `@../<canonical>`). Do NOT relocate a pre-existing *canonical* `CLAUDE.md`. `AGENTS.md` (agents.md standard: repo root, nested per subproject) and `opencode.json` (OpenCode: project root) have no documented dot-folder location — they stay at the root.
 
 ---
 
@@ -813,9 +825,10 @@ Before placing or converting skill files, read the target agent's official skill
 
 Placement rules:
 1. **Prefer the generic open-standard directory `.agents/skills/`** ([DESIGN] 5a). It is the open Agent Skills location ([agentskills.io](https://agentskills.io/home)) and is scanned by Copilot, Cline, and OpenCode — one copy serves the most agents. Make it the canonical skill home whenever it works.
-2. **Claude Code is the exception — it reads ONLY `.claude/skills/`.** So when Claude is used, skills MUST live in `.claude/skills/` too, or Claude can't see them. Preferring generic does NOT mean dropping `.claude/skills/` — that would break Claude. Place skills in `.claude/skills/` for Claude; mirror to / prefer `.agents/skills/` for the rest.
-3. **Other primary agents get their native directory** when it isn't `.agents/skills/` (Copilot → `.github/skills/`, etc.).
-4. **SKILL.md format is universal.** YAML frontmatter (`name`, `description`) + markdown body, per the open standard. Content is portable.
+2. **Claude Code is the exception — it reads ONLY `.claude/skills/`. Bridge with a symlink, NEVER a copy (ZERO duplication).** Official Claude Code docs: a `.claude/skills/<name>` entry "can be a symlink to a directory elsewhere on disk" — Claude follows it and reads the target's `SKILL.md`. Commit `.claude/skills/<name>` → `../../.agents/skills/<name>`. Never mirror a skill into two directories — duplicated copies drift.
+3. **Windows caveat — ask the user first.** Repo symlinks on Windows require Developer Mode or admin rights (per Claude Code docs) plus git `core.symlinks=true`; without them git checks out plain text files and skill discovery silently breaks. If the target repo has (or may have) Windows developers, ask the user whether to move skills to the generic-plus-symlink layout anyway; if they decline, keep the single copy in the primary agent's native skill directory instead — still exactly one copy, never two.
+4. **Other primary agents get their native directory** when it isn't `.agents/skills/` (Copilot → `.github/skills/`, etc.).
+5. **SKILL.md format is universal.** YAML frontmatter (`name`, `description`) + markdown body, per the open standard. Content is portable.
 
 ### [SKILL-INSTALLATION] Install every skill unless clearly irrelevant
 
@@ -1031,7 +1044,7 @@ Both on; push protection blocks a secret before it leaves the machine. Free for 
 
 ### [GITHUB-SECURITY-POLICY] SECURITY.md + private vulnerability reporting — mandatory
 
-1. `SECURITY.md` at repo root (or `.github/`; GitHub also reads `docs/`). [template](templates/SECURITY.md). State: how to report (PVR first, email fallback), expectations (ack 3 business days, assessment 10), supported versions. Fill `{{OWNER}}`/`{{REPO}}`/`{{SECURITY_CONTACT_EMAIL}}`.
+1. `.github/SECURITY.md` (highest precedence per GitHub docs: `.github/` > root > `docs/`). [template](templates/.github/SECURITY.md). State: how to report (PVR first, email fallback), expectations (ack 3 business days, assessment 10), supported versions. Fill `{{OWNER}}`/`{{REPO}}`/`{{SECURITY_CONTACT_EMAIL}}`.
 2. Private vulnerability reporting on ("Report a vulnerability" button, Security tab). Free for public; GHAS for private. Enable via [GITHUB-CLI].
 
 Docs to cite in SECURITY.md: https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/add-security-policy · https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository
@@ -1174,8 +1187,8 @@ STRUCTURE
 [ ] Non-canonical instruction file is a pointer to canonical file ([AGENT-POINTERS])
 [ ] Auto-memory disabled ([AGENT-AUTOMEMORY]) — Claude: committed `.claude/settings.local.json` with `"autoMemoryEnabled": false`
 [ ] .clinerules/00-read-instructions.md (pointer → canonical file)
-[ ] .cursorrules (pointer → canonical file)
-[ ] .windsurfrules (pointer → canonical file)
+[ ] .cursor/rules/00-read-instructions.mdc (pointer → canonical file; legacy .cursorrules removed)
+[ ] .windsurf/rules/00-read-instructions.md (pointer → canonical file; legacy .windsurfrules removed)
 [ ] .github/copilot-instructions.md (pointer → canonical file)
 [ ] opencode.json (instructions array referencing canonical file)
 
@@ -1249,7 +1262,7 @@ GITHUB REPO SETTINGS ([GITHUB-SETTINGS])
 [ ] .github/workflows/dependabot-automerge.yml present, triggers on `[dependabot-upgrades, main]`, clobber-merges (`git merge -X theirs`) EVERY dependabot[bot] PR into staging + retires the PR; `dependabot-upgrades` branch exists (unprotected) and carries it; ci.yml/codeql.yml are `pull_request:[main]`-only AND skip `github.actor == 'dependabot[bot]'` ([GITHUB-DEPENDABOT])
 [ ] Secret scanning + push protection enabled ([GITHUB-SECRET-SCANNING])
 [ ] CodeQL code scanning enabled (codeql.yml, tailored matrix) or documented-absent ([GITHUB-CODE-SCANNING])
-[ ] SECURITY.md present (root or .github/), placeholders filled ([GITHUB-SECURITY-POLICY])
+[ ] .github/SECURITY.md present, placeholders filled ([GITHUB-SECURITY-POLICY])
 [ ] Private vulnerability reporting enabled ([GITHUB-SECURITY-POLICY])
 
 IDE
@@ -1353,7 +1366,7 @@ The hash enables traceability: `git log --oneline <hash>..HEAD` in the standards
    - Replace generic file lists with the repo's actual files (Go repo → `go.mod`, not `Cargo.toml`/`package.json`/`pubspec.yaml`).
    - Match tool references to the repo's Makefile targets, CI steps, linter configs.
 
-   **Content-preserving** (`website-audit`, `spec-check`, `submit-pr`, any skill without multi-language examples) contain detailed procedures, checklists, and reference URLs. Customization is limited to filling repo-specific placeholders. **Never change** steps, URLs, validation criteria, tool commands, report formats, numbering, or structure.
+   **Content-preserving** (`website-audit`, `spec-check`, `submit-pr`, `release`, `verify-release`, any skill without multi-language examples) contain detailed procedures, checklists, and reference URLs. Customization is limited to filling repo-specific placeholders. **Never change** steps, URLs, validation criteria, tool commands, report formats, numbering, or structure.
 
    **Test:** diff source vs. output — only repo-specific additions should differ. Missing steps/URLs/instructions = wrong.
 
@@ -1384,19 +1397,26 @@ All template files live in [`templates/`](templates/):
 
 ```
 templates/
+├── .claude/
+│   ├── CLAUDE.md                # Pointer to AGENTS.md (used when Claude is not primary)
+│   └── settings.local.json
 ├── .clinerules/
 │   └── 00-read-instructions.md
-├── .cursorrules
+├── .cursor/
+│   └── rules/
+│       └── 00-read-instructions.mdc
 ├── .github/
+│   ├── SECURITY.md
 │   ├── copilot-instructions.md
 │   ├── pull_request_template.md
 │   └── workflows/
 │       ├── ci.yml
 │       ├── deploy-pages.yml
 │       └── release.yml
-├── .windsurfrules
+├── .windsurf/
+│   └── rules/
+│       └── 00-read-instructions.md
 ├── AGENTS.md                    # Canonical template (all rules, agent-neutral)
-├── CLAUDE.md                    # Pointer to AGENTS.md (used when Claude is not primary)
 ├── Makefile
 ├── opencode.json
 ├── coverage-calc/
@@ -1443,9 +1463,13 @@ templates/
     │   └── SKILL.md
     ├── spec-check/
     │   └── SKILL.md
+    ├── release/
+    │   └── SKILL.md
     ├── submit-pr/
     │   └── SKILL.md
     ├── upgrade-packages/
+    │   └── SKILL.md
+    ├── verify-release/
     │   └── SKILL.md
     └── website-audit/
         └── SKILL.md
