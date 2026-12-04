@@ -14,13 +14,38 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Three phases ([CI-PHASES]): (1) lint + build in parallel, build cached →
+# (2) tests with coverage collection, in parallel on the cached build →
+# (3) coverage threshold checks. A phase never re-does another's work.
+# Dependabot PRs are swept into `dependabot-upgrades` and never merge into main
+# directly, so every job skips them ([GITHUB-DEPENDABOT]).
 jobs:
-  ci:
-    name: CI
-    # Dependabot PRs are swept into `dependabot-upgrades` by
-    # dependabot-automerge.yml and never merge into main directly, so this would
-    # only burn minutes on a bump we discard. CI runs once, on the
-    # `dependabot-upgrades -> main` consolidation PR. ([GITHUB-DEPENDABOT])
+  lint:
+    name: lint
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # (same language setup + install as build)
+      - name: Format check
+        run: make fmt CHECK=1
+      - name: Lint
+        run: make lint
+      # Deslop duplication gate ([CI-DESLOP]). KEEP ONLY for repos in a Deslop-supported
+      # language (Rust, C#, Dart, Python); delete this whole step otherwise.
+      # The threshold lives in committed .deslop.toml — ratcheted DOWN, never up.
+      # `deslop .` reads it and exits 3 (tanks the build) when duplication exceeds it.
+      - name: Deslop duplication gate
+        env:
+          DESLOP_VERSION: "0.5.1"  # pin — see https://github.com/Nimblesite/Deslop/releases
+        run: |
+          curl -sSfL "https://github.com/Nimblesite/Deslop/releases/download/v${DESLOP_VERSION}/deslop-${DESLOP_VERSION}-linux-x64.tar.gz" | tar -xz
+          echo "$PWD/deslop-${DESLOP_VERSION}-linux-x64" >> "$GITHUB_PATH"
+          deslop .
+
+  build:
+    name: build
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -65,57 +90,59 @@ jobs:
       # - run: flutter pub get
       # Rust: cargo install cargo-llvm-cov
 
-      # fmt, lint, test are three separate, non-overlapping steps.
-      - name: Format check
-        run: make fmt CHECK=1
-
-      - name: Lint
-        run: make lint
-
-      # Deslop duplication gate ([CI-DESLOP]). KEEP ONLY for repos in a Deslop-supported
-      # language (Rust, C#, Dart, Python); delete this whole step otherwise.
-      # The threshold lives in committed .deslop.toml — ratcheted DOWN, never up.
-      # `deslop .` reads it and exits 3 (tanks the build) when duplication exceeds it.
-      - name: Deslop duplication gate
-        env:
-          DESLOP_VERSION: "0.5.1"  # pin — see https://github.com/Nimblesite/Deslop/releases
-        run: |
-          curl -sSfL "https://github.com/Nimblesite/Deslop/releases/download/v${DESLOP_VERSION}/deslop-${DESLOP_VERSION}-linux-x64.tar.gz" | tar -xz
-          echo "$PWD/deslop-${DESLOP_VERSION}-linux-x64" >> "$GITHUB_PATH"
-          deslop .
-
-      # make test = fail-fast + coverage + threshold enforcement ([TEST-RULES]).
-      # Thresholds live in coverage-thresholds.json ([COVERAGE-THRESHOLDS-JSON]).
-      - name: Test
-        run: make test
-
-      - name: Upload coverage
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: coverage-report
-          path: |
-            coverage/
-            htmlcov/
-            lcov.info
-            coverage.out
-            TestResults/**/coverage.*
-            target/llvm-cov/
-            deslop-report.json
-          retention-days: 7
-
       - name: Build
         run: make build
-
-      - name: Upload build artifacts
+      - name: Cache build for the test phase
         uses: actions/upload-artifact@v4
         with:
           name: build-artifacts
           path: |
             dist/
             out/
-            target/release/
-          retention-days: 7
+            target/
+          retention-days: 1
+
+  test:
+    name: test
+    needs: [lint, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Split into a matrix of suites when it saves wall-clock time; each shard
+    # uploads its own coverage file.
+    steps:
+      - uses: actions/checkout@v4
+      # (same language setup as build)
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-artifacts
+      # Fail-fast tests + coverage collection, no rebuild ([TEST-RULES]).
+      - name: Test
+        run: make _test
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-data
+          path: |
+            coverage/
+            lcov.info
+            coverage.out
+            TestResults/**/coverage.*
+            target/llvm-cov/
+          retention-days: 1
+
+  coverage:
+    name: coverage
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-data
+      # Thresholds live in coverage-thresholds.json ([COVERAGE-THRESHOLDS-JSON]).
+      - name: Coverage check
+        run: make _coverage_check
 
   # Dependency review ([GITHUB-DEP-REVIEW]) — blocks PRs that pull in dependencies
   # with known vulnerabilities. Lives here in the CI gate (lightweight, PR-only,

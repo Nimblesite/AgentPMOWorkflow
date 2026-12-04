@@ -205,10 +205,19 @@ Shipwright ([CI-SHIPWRIGHT]) owns the bundling/manifest/version-stamping mechani
 All `ci.yml` files MUST use these exact job names:
 
 ```
-lint      — runs all linters/analyzers (no formatting)
-test      — runs all tests + coverage collection
-build     — compiles artifacts (depends on test)
+lint      — format check + all linters/analyzers           (phase 1)
+build     — compiles artifacts, cached for phase 2          (phase 1, parallel with lint)
+test      — all tests + coverage collection, on that build  (phase 2, needs lint + build; matrix allowed)
+coverage  — coverage threshold enforcement                  (phase 3, needs test)
 ```
+
+### [CI-PHASES] Three phases, never mixed
+
+1. **Checks:** formatting, static analysis, lint and build. The build is cached as an artifact.
+2. **Tests with coverage:** in parallel, on the cached build. ❌ rebuilding.
+3. **Coverage checks:** thresholds from `coverage-thresholds.json`.
+
+`make test` chains `_test` (phase 2) and `_coverage_check` (phase 3) locally. CI calls each separately. A flaky test is a bug: fix the nondeterminism. ❌ reruns.
 
 Optional jobs (exact names):
 ```
@@ -1357,7 +1366,7 @@ The hash enables traceability: `git log --oneline <hash>..HEAD` in the standards
    - Replace generic file lists with the repo's actual files (Go repo → `go.mod`, not `Cargo.toml`/`package.json`/`pubspec.yaml`).
    - Match tool references to the repo's Makefile targets, CI steps, linter configs.
 
-   **Content-preserving** (`website-audit`, `spec-check`, `submit-pr`, any skill without multi-language examples) contain detailed procedures, checklists, and reference URLs. Customization is limited to filling repo-specific placeholders. **Never change** steps, URLs, validation criteria, tool commands, report formats, numbering, or structure.
+   **Content-preserving** (`website-audit`, `spec-check`, `submit-pr`, `release`, `verify-release`, any skill without multi-language examples) contain detailed procedures, checklists, and reference URLs. Customization is limited to filling repo-specific placeholders. **Never change** steps, URLs, validation criteria, tool commands, report formats, numbering, or structure.
 
    **Test:** diff source vs. output — only repo-specific additions should differ. Missing steps/URLs/instructions = wrong.
 
@@ -1454,9 +1463,13 @@ templates/
     │   └── SKILL.md
     ├── spec-check/
     │   └── SKILL.md
+    ├── release/
+    │   └── SKILL.md
     ├── submit-pr/
     │   └── SKILL.md
     ├── upgrade-packages/
+    │   └── SKILL.md
+    ├── verify-release/
     │   └── SKILL.md
     └── website-audit/
         └── SKILL.md
