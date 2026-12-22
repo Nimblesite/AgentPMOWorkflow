@@ -46,10 +46,12 @@ build:
 	# TODO: add build command (see language sections below)
 
 ## test: Fail-fast tests + coverage + threshold enforcement.
+##       CI runs the halves as separate phases ([CI-PHASES]).
 ##       See REPO-STANDARDS-SPEC [TEST-RULES] and [COVERAGE-THRESHOLDS-JSON].
 test:
 	@echo "==> Testing (fail-fast + coverage + threshold)..."
-	# TODO: add test command + call $(MAKE) _coverage_check (see language sections below)
+	$(MAKE) _test
+	$(MAKE) _coverage_check
 
 ## lint: Run all linters/analyzers (read-only). Does NOT format.
 lint:
@@ -66,8 +68,8 @@ clean:
 	@echo "==> Cleaning..."
 	# TODO: add clean command (see language sections below)
 
-## ci: lint + test + build (full CI simulation)
-ci: lint test build
+## ci: lint + build + test, in CI phase order
+ci: lint build test
 
 ## setup: Post-create dev environment setup (used by devcontainer)
 setup:
@@ -84,8 +86,9 @@ setup:
 # Rules:
 #   - lint  — linters/analyzers only. NO formatting, NO format checks.
 #   - fmt   — format in-place. Branch on $(CHECK) for read-only mode.
-#   - test  — fail-fast flag + call $(MAKE) _coverage_check at the end.
-#   _coverage_check is the only private target — not public.
+#   - _test — fail-fast tests + coverage collection (CI phase 2).
+#   - _coverage_check — threshold enforcement (CI phase 3).
+#   Both are private; `make test` chains them.
 # =============================================================================
 
 # --- RUST ---
@@ -94,10 +97,9 @@ setup:
 # build:
 # 	cargo build --release
 #
-# test:
+# _test:
 # 	rustup component add llvm-tools-preview 2>/dev/null || true
 # 	cargo llvm-cov --workspace --all-targets --lcov --output-path lcov.info
-# 	$(MAKE) _coverage_check
 #
 # lint:
 # 	cargo clippy --release --all-targets -- -D warnings
@@ -132,9 +134,8 @@ setup:
 # build:
 # 	npm run build
 #
-# test:
+# _test:
 # 	npm run test:coverage
-# 	$(MAKE) _coverage_check
 #
 # lint:
 # 	npm run lint
@@ -159,10 +160,9 @@ setup:
 # build:
 # 	python -m build
 #
-# test:
+# _test:
 # 	python -m pytest -x tests/ --cov=. --cov-report=lcov:lcov.info \
 # 	  --cov-report=term-missing
-# 	$(MAKE) _coverage_check
 #
 # # Order: Basilisk first (PRIMARY — REPO-STANDARDS-SPEC [LINT-PYTHON-BASILISK]),
 # # then ruff, then pyright.
@@ -191,9 +191,8 @@ setup:
 # build:
 # 	flutter build apk --debug || dart compile exe lib/main.dart
 #
-# test:
+# _test:
 # 	flutter test --coverage --fail-fast
-# 	$(MAKE) _coverage_check
 #
 # lint:
 # 	flutter analyze --fatal-infos
@@ -231,7 +230,7 @@ setup:
 # build:
 # 	dotnet build --configuration Release
 #
-# test:
+# _test:
 # 	$(RM) TestResults
 # 	dotnet test $$(find . -maxdepth 1 -name '*.sln' | head -1) \
 # 	  --configuration Release \
@@ -240,7 +239,6 @@ setup:
 # 	  --results-directory TestResults \
 # 	  --verbosity normal \
 # 	  -- xunit.stopOnFail=true
-# 	$(MAKE) _coverage_check
 #
 # lint:
 # 	dotnet build --configuration Release -warnaserror
@@ -284,10 +282,9 @@ setup:
 # build:
 # 	go build ./...
 #
-# test:
+# _test:
 # 	go test -failfast -covermode=atomic -coverprofile=coverage.out ./...
 # 	go tool cover -func=coverage.out
-# 	$(MAKE) _coverage_check
 #
 # lint:
 # 	golangci-lint run

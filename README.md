@@ -83,7 +83,7 @@ The research above — and the wider strategy for deploying AI across an enginee
 
 ## Get Started
 
-The easiest way: clone the repo and run the setup target. `make setup` auto-detects your OS and runs the right script ([`setup/setup-macos-linux.sh`](setup/setup-macos-linux.sh) or [`setup/setup-windows.ps1`](setup/setup-windows.ps1)) — installing dependencies, generating the dashboard, and scheduling the 3-minute refresh.
+The easiest way: clone the repo and run the setup target. `make setup` auto-detects your OS and runs the right script ([`setup/setup-macos-linux.sh`](setup/setup-macos-linux.sh) or [`setup/setup-windows.ps1`](setup/setup-windows.ps1)) — installing dependencies, generating the dashboard, and scheduling the 3-minute refresh. For Claude Code, Google Antigravity, and Codex cloud sessions from your phone or the web, see [CLOUD-SETUP.md](CLOUD-SETUP.md).
 
 ```bash
 git clone https://github.com/Nimblesite/AgentPMOWorkflow.git
