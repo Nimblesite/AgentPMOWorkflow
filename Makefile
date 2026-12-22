@@ -67,6 +67,10 @@ dashboard:
 # Both stages exit non-zero on the first failure.
 test: _test_fsharp _test_e2e
 
+# The mock repositories expect git init to create main, including on fresh runners.
+_test_fsharp: export GIT_CONFIG_COUNT := 1
+_test_fsharp: export GIT_CONFIG_KEY_0 := init.defaultBranch
+_test_fsharp: export GIT_CONFIG_VALUE_0 := main
 _test_fsharp:
 	@echo "==> Running F# mock fixture tests (fail-fast; generates report)..."
 	dotnet fsi dashboard/test-report.fsx

@@ -63,14 +63,6 @@ install_dashboard_deps() {
   fi
 }
 
-install_playwright() {
-  local cache_dir="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
-  if [ -d "$cache_dir" ] && find "$cache_dir" -maxdepth 2 -name 'chromium-*' | grep -q .; then
-    return
-  fi
-  (cd dashboard && npx playwright install chromium --with-deps)
-}
-
 if [ "$(uname -s)" = Linux ]; then
   if ! command -v make >/dev/null || ! command -v curl >/dev/null || ! command -v xz >/dev/null; then
     as_root apt-get update
@@ -88,7 +80,8 @@ fi
 
 install_dashboard_deps
 if [ "$(uname -s)" = Linux ]; then
-  install_playwright
+  # Match the desktop Chromium and mobile WebKit projects in playwright.config.js.
+  (cd dashboard && npx playwright install --with-deps --only-shell chromium webkit)
 fi
 
 for tool in dotnet node npm npx; do
