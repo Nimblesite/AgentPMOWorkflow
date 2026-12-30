@@ -189,7 +189,7 @@ Shipwright ([CI-SHIPWRIGHT]) owns the bundling/manifest/version-stamping mechani
 | File | Trigger | Purpose |
 |------|---------|---------|
 | `.github/workflows/ci.yml` | **PR to `main` only** | Lint → test → build validation |
-| `.github/workflows/release.yml` | **Push tag `v*` only** | Build release artifacts, publish, deploy website |
+| `.github/workflows/release.yml` | **Push tag `v*`, or a manual start with a new `tag`** ([RELEASE-DISPATCH]) | Build release artifacts, publish, deploy website |
 | `.github/workflows/deploy-pages.yml` | `workflow_dispatch` (triggered by release.yml) | Deploy static site (if applicable) |
 
 **Trigger rules (non-negotiable):**
@@ -197,7 +197,7 @@ Shipwright ([CI-SHIPWRIGHT]) owns the bundling/manifest/version-stamping mechani
 - **CI runs on PR to the default branch (`main`) only.** That is the gate.
 - **Merges/pushes to `main` trigger NOTHING.** No CI, no deploy, no release on a push to `main`. `main` is already-validated code — every commit on it arrived through a green PR. Re-running CI on the merge is wasted runner time. `ci.yml` MUST NOT have `push: branches: [main]`.
   - Exception: if a repo permits commits to `main` *outside* the verified-PR flow, CI MAY also run on push to `main` to catch them. Default is PR-only; add push only with a comment explaining why.
-- **Release happens ONLY when a version tag (`v*`) is pushed.** No release on merge to `main`, no release on a schedule. Tag → release. Model repos: **Basilisk, TooManyCooks, Deslop**.
+- **Release happens ONLY when a version tag (`v*`) is pushed, or `release.yml` is started by hand with a new one ([RELEASE-DISPATCH]).** No release on merge to `main`, no release on a schedule. Tag → release. Model repos: **Basilisk, TooManyCooks, Deslop**.
 - **The release workflow MUST deploy the website if the repo has one.** `release.yml` triggers `deploy-pages.yml` via `workflow_dispatch` at the release ref, after the GitHub release is created. **Website deploys ONLY on release** — never on push to `main` — so the site never gets ahead of the released artifact. A repo with a website and no website-deploy step in `release.yml` is non-compliant.
 
 ### [CI-JOBS] Standard CI Job Names (exact — do not deviate)
@@ -236,7 +236,7 @@ Non-overlapping layers ([GITHUB-CODE-SCANNING] anti-duplication): `lint`=style, 
 
 **File:** [`templates/.github/workflows/release.yml`](templates/.github/workflows/release.yml)
 
-Runs on tag push (`v*`) and executes these jobs in order:
+Runs on tag push (`v*`), or by hand with a new tag ([RELEASE-DISPATCH]), and executes these jobs in order:
 
 1. **version** — extract version from tag and expose the exact tagged source SHA.
 2. **build-cross-platform** — check out the tagged SHA, stamp versions in the runner working tree,
@@ -249,7 +249,14 @@ Runs on tag push (`v*`) and executes these jobs in order:
 
 Critical release rules:
 
-- **Release fires ONLY on a version tag push (`v*`).** Never on merge/push to `main`, never on a schedule. Model repos that follow this exactly: **Basilisk, TooManyCooks, Deslop**.
+- **[RELEASE-DISPATCH] A release starts in one of two ways, and both build the tag.** Pushing a `v*`
+  tag starts it, as always. Starting `release.yml` by hand on `main` with a `tag` does the same from
+  the cloud: `scripts/tag-release.sh` first checks whether the tag exists and fails if it does, then
+  checks that the commit is on `main` with green CI, tags it and starts `release.yml` on that tag.
+  A manual start on `main` runs that one job and nothing else. A release that failed after its tag
+  was there is finished by starting `release.yml` with that tag as its ref. A ruleset that restricts
+  creating tags must let GitHub Actions past it, or the tagging step is refused.
+- **Nothing else fires a release.** Never on merge/push to `main`, never on a schedule. Model repos that follow this exactly: **Basilisk, TooManyCooks, Deslop**.
 - **If the repo has a website, the release MUST deploy it** (the `deploy-pages` job above). No website-deploy in `release.yml` for a repo that has a site = non-compliant ([CI-WORKFLOWS]).
 - Source-controlled deployable versions SHOULD remain a valid placeholder such as `0.0.0-dev`.
 - Version stamping MUST be a first-class script or build target that accepts the tag version. Tests
@@ -1202,7 +1209,8 @@ LOGGING ([LOG])
 
 CI
 [ ] ci.yml triggers on PR to `main` ONLY — no `push: branches: [main]` (merges to main trigger nothing) ([CI-WORKFLOWS])
-[ ] release.yml triggers on `v*` tag push ONLY — no release on merge/schedule ([CI-WORKFLOWS], [CI-RELEASE])
+[ ] release.yml triggers on `v*` tag push and `workflow_dispatch` with a `tag` ONLY — no release on merge/schedule ([CI-WORKFLOWS], [CI-RELEASE])
+[ ] A manual start refuses an existing tag first, then tags and releases (scripts/tag-release.sh, its test runs in CI) ([RELEASE-DISPATCH])
 [ ] release.yml deploys the website if the repo has one ([CI-WORKFLOWS])
 [ ] Website (if any) uses eleventy-plugin-techdoc on Eleventy 3.x, upgraded to latest, then website-audit run ([WEB-TECHDOC], [WEB-UPGRADE])
 [ ] Website (if any, and repo publishes GitHub Releases) has a `/releases/` page built at build time from the GitHub Releases, rendering notes (html:false), linked from nav ([WEB-RELEASES])
@@ -1451,6 +1459,9 @@ templates/
 │   ├── pyproject.toml
 │   ├── rustfmt.toml
 │   └── tsconfig.json
+├── scripts/
+│   ├── tag-release.sh             # Tags a release started by hand ([RELEASE-DISPATCH])
+│   └── tag-release.test.sh        # Its test, run by the target repo's CI
 ├── website/
 │   ├── release.js                 # Build-time GitHub Releases data file ([WEB-RELEASES])
 │   └── releases.njk               # /releases/ page rendering notes ([WEB-RELEASES])

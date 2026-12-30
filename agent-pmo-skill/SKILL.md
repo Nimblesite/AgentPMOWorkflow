@@ -66,7 +66,8 @@ For each area below, record: what exists, what's missing, what's under a wrong n
   Flag these trigger violations per [CI-WORKFLOWS]:
   - `ci.yml` triggering on `push: branches: [main]` (merges to main must trigger nothing — PR-only, unless the repo allows non-PR commits to main, which must be commented).
   - `ci.yml` or `codeql.yml` triggering on `branches: [dependabot-upgrades]` (breaks the no-CI-on-staging guarantee — staging PRs must run zero CI; [GITHUB-DEPENDABOT]).
-  - `release.yml` triggering on anything other than a `v*` tag push (no release on merge/schedule).
+  - `release.yml` triggering on anything other than a `v*` tag push or a manual start with a new `tag` (no release on merge/schedule).
+  - `release.yml` with no manual start, or one that does not refuse an existing tag before anything else ([RELEASE-DISPATCH]). Copy `templates/scripts/tag-release.sh` and its test, and run the test in CI.
   - A repo that HAS a website but whose `release.yml` has no website-deploy step (release MUST deploy the site).
   For release workflows, also flag these as critical blockers: checkout `ref: main` in tag jobs, any
   `git commit`/`git push`/tag mutation, source-control version bumps after the tag, ad hoc `sed`

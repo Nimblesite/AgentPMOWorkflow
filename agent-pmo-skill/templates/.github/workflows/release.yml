@@ -4,13 +4,41 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The new tag, such as v1.2.3, for the commit this run starts on
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
+  # [RELEASE-DISPATCH] A manual start on main tags its commit, then starts this workflow on the tag, where every other
+  # job runs exactly as it does for a tag that somebody pushes. scripts/tag-release.sh says how, and what it refuses.
+  tag:
+    name: Tag the commit and start its release
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check, tag and start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bash scripts/tag-release.sh
+
   version:
     name: Extract release version
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -32,6 +60,7 @@ jobs:
   # has no CodeQL-supported language it has no codeql.yml; delete this job too.
   codeql:
     name: CodeQL release gate
+    if: github.ref_type == 'tag'
     permissions:
       security-events: write
       actions: read
