@@ -179,6 +179,7 @@ AgentPMOWorkflow/
 │       │       │                  #   deploy-pages.yml, codeql.yml,
 │       │       │                  #   dependabot-automerge.yml)
 │       │       └── codeql.yml     # CodeQL code scanning (tailored matrix)
+│       ├── scripts/               # tag-release.sh: starts a release by hand ([RELEASE-DISPATCH])
 │       ├── linting/               # Linter configs per language
 │       ├── coverage/              # Coverage configs
 │       ├── devcontainer/          # Devcontainer configs per language

@@ -32,7 +32,7 @@ endif
         install-skill-all      uninstall-skill-all
 
 # Private helpers — internal plumbing, underscore-prefixed so tooling hides them.
-.PHONY: _test_fsharp _test_e2e \
+.PHONY: _test_release_tag _test_fsharp _test_e2e \
         _install-skill-claude-unix   _install-skill-claude-windows \
         _uninstall-skill-claude-unix   _uninstall-skill-claude-windows \
         _install-skill-codex-unix    _install-skill-codex-windows \
@@ -65,7 +65,11 @@ dashboard:
 # test: ONLY public test target. Runs F# mock fixture tests (which generate the
 # report HTML), then Playwright E2E tests against the generated HTML.
 # Both stages exit non-zero on the first failure.
-test: _test_fsharp _test_e2e
+test: _test_release_tag _test_fsharp _test_e2e
+
+# [RELEASE-DISPATCH] the template every repo copies.
+_test_release_tag:
+	bash agent-pmo-skill/templates/scripts/tag-release.test.sh
 
 # The mock repositories expect git init to create main, including on fresh runners.
 _test_fsharp: export GIT_CONFIG_COUNT := 1
